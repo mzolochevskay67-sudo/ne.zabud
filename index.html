@@ -464,10 +464,34 @@ function scheduleTimes(t){
 }
 function toNotify(){return tasks.filter(t=>live(t)&&!t.demo).map(t=>({name:t.name,id:t.id,at:scheduleTimes(t),date:t.d,time:t.time||prefs.time}))}
 const dataSet=()=>({format:'nz03',tasks,boards,prefs,sent})
-function storeData(){
+function readChecklist(){
+ if(!localWidget||!prefs.started)return
+ syncChain=syncChain.then(async()=>{
+  const r=await fetch('/changes',{method:'POST',headers:{'X-NZ':window.NZ_DESKTOP}})
+  if(!r.ok)throw Error()
+  const changes=await r.json()
+  if(!changes.length||draft||dlg.open||$('.quick input')?.value)return
+  for(const c of changes){
+   let t=tasks.find(t=>t.id===c.id)
+   if(!t&&c.name){
+    t={id:c.id,name:c.name,d:c.date,time:'',repeat:0,step:1,b:99,lead:0,alarms:[0],done:false}
+    tasks.push(t)
+   }
+   if(t&&!t.demo&&!t.bin&&!t.archived&&!!t.done!==c.done){
+    toggle(t.id,true)
+    if(t.done)t.completed=c.date
+   }
+  }
+  storeData(changes.map(c=>c.key))
+  render()
+ }).catch(()=>{if($('#sync'))$('#sync').textContent='Нет связи с виджетом. Обновите страницу.'})
+}
+function storeData(ack=[]){
  try{localStorage.setItem(storage,JSON.stringify(dataSet()));local=true}catch{local=false}
  if(localWidget){
-  const payload=JSON.stringify({enabled:prefs.alerts,items:toNotify()})
+  const completed=tasks.filter(t=>!t.demo&&!t.archived&&!t.bin&&t.done&&t.completed===today)
+  const items=toNotify().concat(completed.map(t=>({id:t.id,name:t.name,date:t.d,time:t.time||prefs.time,done:true,completed:t.completed,at:[]})))
+  const payload=JSON.stringify({enabled:prefs.alerts,items,ack:local?ack:[]})
   syncStatus='Передаю расписание…'
   syncChain=syncChain.then(async()=>{
    try{let r=await fetch('/schedule',{method:'POST',headers:{'Content-Type':'application/json','X-NZ':window.NZ_DESKTOP},body:payload});if(!r.ok)throw Error();syncStatus='Расписание передано виджету'}
@@ -575,12 +599,12 @@ const board=id=>boards.find(x=>x.id===id),sorted=()=>tasks.filter(t=>!t.archived
 function go(p,d=today){$("#note").textContent="";if(!leave())return;draft=null;month=today;page=p;day=d;manage=false;render();scrollTo(0,0)}
 const head=(name,action='')=>`<div class="row head"><h2>${name}</h2>${action}</div>`
 function list(a){return a.map(t=>`<div style="--tone:${tint(t.b)}" class="card task ${t.done?'done':''}"><button aria-label="${t.done?'Вернуть':'Выполнить'} ${esc(t.name)}" class=check onclick="toggle(${t.id})">${t.done?'✓':''}</button><button class=grow onclick="edit(${t.id})"><span class=grow><span class=title>${esc(t.name)}</span><small><i style="background:${tint(t.b)}"></i>${esc(board(t.b)?.name||'Без доски')}${t.repeat?' ↻':''}${daysLeft(t)}${t.d!==day?' · '+(t.d<today?'':'К ')+fmt(t.d):''}</small></span>${brief(t)}<span class="muted clock">${t.time}</span></button><button class=more aria-label="Действия · ${esc(t.name)}" onclick="actions(${t.id})">⋯</button></div>`).join('')||empty('Пока нет записей')}
-function toggle(id){
+function toggle(id,silent=false){
 let t=tasks.find(x=>x.id===id);t.done=!t.done;t.snooze=null;t.completed=t.done?today:null
 if(t.repeat&&t.done&&!tasks.some(x=>x.parent===id)){let d=date(nextDate(t.d,t.repeat,t.step,t.anchor));
 tasks.push({...t,anchor:t.anchor||date(t.d).getDate(),snooze:null,d:key(d),start:t.relative?add(key(d),-t.offset):t.start,done:false,completed:null,id:uuid(),parent:id})}
 if(!t.done)tasks=tasks.filter(x=>x.parent!==id||x.done||x.bin||x.archived||x.edited)
-save(t.done?(t.repeat?'Готово · добавлен следующий повтор':'Готово!'):'Возвращено в список')}
+if(!silent)save(t.done?(t.repeat?'Готово · добавлен следующий повтор':'Готово!'):'Возвращено в список')}
 let month=today
 function shiftMonth(v){if(page===1)go(1,v);else{month=v;render()}}
 function calendar(selected,a){
@@ -716,17 +740,55 @@ function tick(){
 let smallWindow
 function mini(){
  if(smallWindow&&!smallWindow.closed){smallWindow.focus();return}
- smallWindow=window.open('','nz_schedule','popup,width=365,height=480')
+ smallWindow=window.open('','nz_schedule','popup,width=380,height=520')
  if(!smallWindow)return alert('Разрешите всплывающее окно для виджета.')
- dlg.close();let w=smallWindow
- w.document.title='ne.zabud’ · Виджет'
+ dlg.close()
+ const w=smallWindow,doc=w.document
+ doc.title='ne.zabud’ · Чек-лист'
+ doc.body.innerHTML=`<style>
+ *{box-sizing:border-box}body{margin:0;background:#fffdf9;color:#51121a;font:15px system-ui}
+ header{background:#a4b9ce;padding:16px 20px;display:flex;align-items:center;justify-content:space-between}
+ strong{font-size:23px;letter-spacing:-1px}form{display:flex;margin:14px;gap:6px}
+ input,button{font:inherit;color:inherit}input[type=text]{min-width:0;flex:1;background:transparent;border:1px solid #51121a44;border-radius:10px;padding:10px}
+ button{background:#51121a;color:#fffdf9;border:0;border-radius:10px;padding:0 16px;font-size:22px;cursor:pointer}
+ label{cursor:pointer;display:flex;gap:10px;align-items:center;border-bottom:1px solid #51121a1a;padding:10px 0;overflow-wrap:anywhere}
+ input[type=checkbox]{accent-color:#51121a;flex:none;width:18px;height:18px}input:checked+span{opacity:.7}input:checked+span em{text-decoration:line-through}em{font-style:normal}
+ small{display:block;color:#70565a;font-size:12px;margin-top:3px}section{margin:0 18px 16px}h3{font-size:13px;margin:18px 0 0}
+ footer{margin:18px;color:#70565a;font-size:12px}</style>
+ <header><strong>ne.zabud’</strong><span id=count></span></header>
+ <form><input type=text maxlength=240 aria-label="Новое дело" placeholder="Добавить дело на сегодня"><button aria-label="Добавить">+</button></form>
+ <section></section><footer>Обновляется, пока открыто приложение</footer>`
+ const form=doc.querySelector('form'),area=doc.querySelector('section'),input=form.querySelector('input')
+ let last=''
+ function busy(){return dlg.open||draft||$('.quick input')?.value}
  function paint(){
   if(w.closed)return clearInterval(pulse)
-  w.document.body.innerHTML=`<style>body{background:#fffdf9;color:#51121a;font:16px system-ui;margin:18px}h2{background:#a4b9ce;padding:16px;border-radius:12px}p{border-bottom:1px solid #51121a33;padding-bottom:14px;overflow-wrap:anywhere}small{display:block;color:#64484a}</style><h2>ne.zabud’</h2>`+
-  (sorted().filter(live).slice(0,6).map(t=>`<p>${esc(t.name)}<small>${full(t.d)} ${t.time||''}${daysLeft(t)}</small></p>`).join('')||'Пока нет дел')+'<small>Обновляется, пока открыто приложение</small>'
+  const all=sorted(),current=all.filter(t=>live(t)&&t.d<=today),later=all.filter(t=>live(t)&&t.d>today),done=all.filter(t=>t.done&&t.completed===today)
+  doc.querySelector('#count').textContent='Готово '+done.length+' из '+(current.length+done.length)
+  const group=(title,rows)=>rows.length?'<h3>'+title+'</h3>'+rows.map(t=>`<label><input type=checkbox data-id="${t.id}" ${t.done?'checked':''}><span><em>${esc(t.name)}</em><small>${full(t.d)} ${esc(t.time||'')}</small></span></label>`).join(''):''
+  const html=(group('Сегодня и ранее',current)||'<h3>На сегодня всё</h3>')+group('Скоро',later)+group('Выполнено сегодня',done)
+  if(html!==last){area.innerHTML=html;last=html}
  }
- const pulse=setInterval(paint,2000);paint()
+ function blocked(){
+  if(!busy())return false
+  w.alert('Сначала завершите ввод в основном окне.')
+  return true
+ }
+ form.onsubmit=e=>{
+  e.preventDefault()
+  const name=input.value.trim()
+  if(!name||blocked())return
+  tasks.push({id:uuid(),name,d:today,b:99,lead:0,alarms:[0],repeat:0,time:'',done:false})
+  input.value='';save('Добавлено на сегодня');paint();input.focus()
+ }
+ area.onchange=e=>{
+  let t=tasks.find(t=>t.id===Number(e.target.dataset.id))
+  if(t&&!blocked()&&!t.bin&&!t.archived&&!!t.done!==e.target.checked)toggle(t.id)
+  last='';paint()
+ }
+ const pulse=setInterval(paint,1000);paint()
 }
+
 
 
 function render(){
@@ -913,7 +975,8 @@ applyTheme()
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change',applyTheme)
 render()
 if(!prefs.started)welcome()
-else if(localWidget)storeData()
+else if(localWidget){storeData();readChecklist()}
+if(localWidget)setInterval(readChecklist,2000)
 setInterval(tick,5000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick()})
 window.addEventListener('storage',e=>{if(e.key===storage&&e.newValue&&!draft&&!dlg.open){let d=JSON.parse(e.newValue);({tasks,boards,prefs,sent}=d);applyTheme();render()}})
