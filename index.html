@@ -588,7 +588,7 @@ let first=selected.slice(0,8)+'01',d=date(first),length=new Date(d.getFullYear()
 return `<div class=calendar><div class=row><button aria-label="Назад" onclick="shiftMonth('${add(first,-1)}')">‹</button><b>${fmt(first,{month:'long',year:'numeric'}).replace(' г.','')}</b><button aria-label="Вперёд" onclick="shiftMonth('${add(first,length)}')">›</button></div><div class=grid>${'Пн Вт Ср Чт Пт Сб Вс'.split(' ').map(x=>'<small>'+x+'</small>').join('')}${'<span></span>'.repeat((d.getDay()+6)%7)}${Array.from({length},(_,i)=>{let v=add(first,i);return `<button class="${v===selected?'active ':''}${v===today?'today':''}" aria-label="${fmt(v)}" onclick="go(1,'${v}')">${i+1}${a.some(t=>onDay(t,v))?'<span class=dot></span>':''}</button>`}).join('')}</div></div>`}
 
 function settings(){
- modal('Настройки · 0.3',`${options('theme','Оформление',[['light','Мерло + Кашемир'],['dark','Ночное мерло'],['auto','Как в системе']],prefs.theme)}
+ modal('Настройки · 0.3',`${options('theme','Оформление',[['light','Nezabudka'],['dark','Nezabudka · Ночь'],['auto','Как в системе']],prefs.theme)}
  <div class=menu>${btn('Уведомления и время','alerts()')}${btn('Выгрузить резервную копию',`download('ne.zabud-backup.json',JSON.stringify(dataSet()),'application/json')`)}
  ${btn('Загрузить резервную копию',`pick(false)`)}${btn('Импорт шаблона',`pick(true)`)}
  ${btn('Экспорт в календарь (.ics)','calendarFile()')}
